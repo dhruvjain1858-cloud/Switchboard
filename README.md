@@ -1,6 +1,6 @@
-# LLM Gateway
+# Switchboard — LLM Gateway
 
-A small, self-hosted gateway that sits between your apps and LLM providers (OpenAI-compatible APIs
+Switchboard is a small, self-hosted gateway that sits between your apps and LLM providers (OpenAI-compatible APIs
 such as OpenAI, Groq and Ollama, plus Claude). Apps call one OpenAI-compatible endpoint; the gateway
 adds the things every team ends up building around LLM calls:
 
