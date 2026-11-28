@@ -32,13 +32,14 @@ not a real LLM.
 | | cache off | cache on |
 |---|---|---|
 | successful requests | 600 / 600 | 600 / 600 |
-| upstream LLM calls | 600 | **154** (−74%) |
-| tokens billed | 77,609 | **20,046** (−74%) |
+| upstream LLM calls | 600 | **154–156** (−74%) |
+| tokens billed | 77,609 | **about 20,000** (−74%) |
 | latency p50 / p95 | 322 / 843 ms | **14 / 404 ms** |
 | throughput | 51 req/s | 160 req/s |
 | wrong cached answers | – | **0** |
 
-The fallback absorbed every primary failure (83 fallbacks with the cache off), so no request failed.
+The fallback absorbed every primary failure (about 80 fallbacks per run with the cache off), so no request
+failed. Exact counts vary slightly between runs because concurrent identical requests can both miss the cache.
 How much the cache saves depends entirely on how repetitive real traffic is. FAQ-style bots repeat a lot,
 while open-ended chat repeats very little.
 
@@ -65,6 +66,9 @@ default is strict, and why the load test measures correctness and not only hits.
 | 400s are **not** retried on the backup | A malformed request fails everywhere; retrying only wastes time and money. |
 | Semantic search is a **brute-force numpy scan** over ≤1,000 vectors per group | ~1 ms, no extra infrastructure. Past a few thousand entries, use a vector index (Redis Stack or pgvector HNSW). |
 | Stats in Redis hashes | Counters add up across all gateway instances. |
+| The cache **fails open** | If Redis lookups or the embeddings API fail, the request skips the cache and still gets an answer; `cache_errors` in `/stats` shows it happened. A cache must never take the service down. |
+| A broken provider response counts as a provider failure | A 200 with an HTML error page or no `choices` is retried on the next provider, not returned as a 500. |
+| No keys, no start | Without `GATEWAY_KEYS` the gateway refuses to start (unless `GATEWAY_ALLOW_ANONYMOUS=1`), so a missing setting can't leave it open to anyone. |
 
 **Known limits:** no streaming responses; two identical requests arriving at the same moment both miss the
 cache and both call the provider (a lock per cache key would fix this); the offline `hash` embedder only
@@ -94,12 +98,12 @@ curl localhost:8000/stats
 ```
 
 Any OpenAI SDK works too: `OpenAI(base_url="http://localhost:8000/v1", api_key="dev-key")`.
-All settings are documented in [`gateway/config.py`](gateway/config.py).
+All settings are documented in [`gateway/config.py`](gateway/config.py). CI runs the tests on every push.
 
 ## Tests
 
 ```bash
-pytest                    # 17 tests; fakeredis + mocked providers, no keys or servers needed
+pytest                    # 20 tests; fakeredis + mocked providers, no keys or servers needed
 python loadtest/run.py    # needs a local redis-server
 ```
 

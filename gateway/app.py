@@ -86,7 +86,11 @@ def create_app(settings: Settings = None, *, redis=None, http=None) -> FastAPI:
         # 2. Cache.
         use_cache = cacheable(body)
         if use_cache:
-            cached, kind = await st.cache.get(body)
+            try:
+                cached, kind = await st.cache.get(body)
+            except Exception:                        # e.g. the embeddings API is down
+                cached, kind, use_cache = None, None, False
+                await count(st.redis, "cache_errors")
             if cached:
                 await st.limiter.settle(rl_key, estimate, 0)   # a cache hit costs no tokens
                 await count(st.redis, f"cache_{kind}")
@@ -95,7 +99,8 @@ def create_app(settings: Settings = None, *, redis=None, http=None) -> FastAPI:
                 return JSONResponse(cached, headers={
                     "x-gateway-cache": kind, "x-gateway-provider": "cache",
                     "x-gateway-ms": f"{(time.perf_counter() - started) * 1000:.1f}"})
-            await count(st.redis, "cache_miss")
+            if use_cache:
+                await count(st.redis, "cache_miss")
 
         # 3. Providers, with fallback.
         try:
@@ -125,7 +130,10 @@ def create_app(settings: Settings = None, *, redis=None, http=None) -> FastAPI:
         await count(st.redis, "cost_usd", by=cost)
 
         if use_cache:
-            await st.cache.put(body, response)
+            try:
+                await st.cache.put(body, response)
+            except Exception:
+                await count(st.redis, "cache_errors")
         return JSONResponse(response, headers={
             "x-gateway-cache": "miss" if use_cache else "skip", "x-gateway-provider": cfg.name,
             "x-gateway-ms": f"{(time.perf_counter() - started) * 1000:.1f}"})

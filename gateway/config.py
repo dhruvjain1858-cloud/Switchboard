@@ -1,6 +1,8 @@
 """Settings, read from environment variables (or a .env loaded by your shell).
 
 GATEWAY_KEYS            comma-separated API keys that clients must send as `Authorization: Bearer <key>`
+GATEWAY_ALLOW_ANONYMOUS set to 1 to run without keys (local experiments only); otherwise the
+                        gateway refuses to start, so a missing setting can't leave it open
 GATEWAY_PROVIDERS       JSON list, tried in order (first = primary, the rest = fallbacks), e.g.
     [{"name": "groq", "kind": "openai", "base_url": "https://api.groq.com/openai/v1",
       "api_key_env": "GROQ_API_KEY", "model": "llama-3.3-70b-versatile"},
@@ -61,8 +63,11 @@ def load_settings() -> Settings:
         embeddings["kind"] = "openai"
         embeddings["api_key"] = os.environ.get(embeddings.pop("api_key_env", ""), "")
 
+    keys = {k.strip() for k in os.environ.get("GATEWAY_KEYS", "").split(",") if k.strip()}
+    if not keys and os.environ.get("GATEWAY_ALLOW_ANONYMOUS") != "1":
+        raise SystemExit("Set GATEWAY_KEYS (or GATEWAY_ALLOW_ANONYMOUS=1 for local experiments only)")
     return Settings(
-        client_keys={k.strip() for k in os.environ.get("GATEWAY_KEYS", "").split(",") if k.strip()},
+        client_keys=keys,
         providers=providers,
         redis_url=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
         tokens_per_minute=int(os.environ.get("TOKENS_PER_MINUTE", 20_000)),

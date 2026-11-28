@@ -28,6 +28,8 @@ class FakeProviders:
         action = script.pop(0) if len(script) > 1 else script[0]
         if action == "timeout":
             raise httpx.ReadTimeout("upstream timed out", request=request)
+        if action == "badjson":
+            return httpx.Response(200, text="<html>502 Bad Gateway</html>")
         if action != "ok":
             return httpx.Response(action, json={"error": "upstream error"})
         body = json.loads(request.content)
@@ -180,3 +182,40 @@ def test_anthropic_provider_is_translated_to_openai_format():
 def test_streaming_is_rejected_clearly():
     with make_client(FakeProviders(primary=["ok"], backup=["ok"])) as c:
         assert ask(c, stream=True).status_code == 400
+
+
+def test_broken_response_body_falls_back():
+    fake = FakeProviders(primary=["badjson"], backup=["ok"])
+    with make_client(fake) as c:
+        r = ask(c)
+    assert r.status_code == 200 and r.headers["x-gateway-provider"] == "backup"
+
+
+def test_cache_failure_never_breaks_a_request():
+    fake = FakeProviders(primary=["ok"], backup=["ok"])
+    with make_client(fake) as c:
+        ask(c, text="What is the capital of France?")          # fills the semantic cache normally
+
+        async def broken(text):
+            raise httpx.ConnectError("embeddings service down")
+        c.app.state.cache.embedder.embed = broken
+        # Lookup fails (the semantic cache has entries, so it must embed the question): skip the cache.
+        r1 = ask(c, text="How do I reverse a linked list?")
+        # Storing fails too (empty group, so lookup never embeds; the store step does).
+        r2 = ask(c, text="Any question", messages=[{"role": "system", "content": "new context"},
+                                                  {"role": "user", "content": "Any question"}])
+        stats = c.get("/stats").json()
+    assert r1.status_code == 200 and r1.headers["x-gateway-cache"] == "skip"
+    assert r2.status_code == 200
+    assert stats["cache_errors"] >= 2 and stats["cache_miss"] == 2   # the first request and r2; not r1
+
+
+def test_refuses_to_start_without_client_keys(monkeypatch):
+    from gateway.config import load_settings
+    monkeypatch.setenv("GATEWAY_PROVIDERS", '[{"name": "p", "kind": "openai", "model": "m"}]')
+    monkeypatch.delenv("GATEWAY_KEYS", raising=False)
+    monkeypatch.delenv("GATEWAY_ALLOW_ANONYMOUS", raising=False)
+    with pytest.raises(SystemExit):
+        load_settings()
+    monkeypatch.setenv("GATEWAY_ALLOW_ANONYMOUS", "1")
+    assert load_settings().client_keys == set()

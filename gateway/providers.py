@@ -28,6 +28,14 @@ def _raise_for(resp: httpx.Response, name: str):
     raise ProviderError(f"{name} returned {resp.status_code}: {resp.text[:200]}", retryable)
 
 
+def _json(resp: httpx.Response, name: str) -> dict:
+    """A broken body from a provider is that provider's fault, so another provider may succeed."""
+    try:
+        return resp.json()
+    except ValueError:
+        raise ProviderError(f"{name} returned a response that is not valid JSON", retryable=True) from None
+
+
 class OpenAICompatible:
     def __init__(self, cfg: ProviderConfig, http: httpx.AsyncClient):
         self.cfg, self.http = cfg, http
@@ -39,7 +47,10 @@ class OpenAICompatible:
         resp = await self.http.post(f"{base}/chat/completions",
                                     json=payload, headers=headers, timeout=timeout)
         _raise_for(resp, self.cfg.name)
-        return resp.json()
+        data = _json(resp, self.cfg.name)
+        if not data.get("choices"):
+            raise ProviderError(f"{self.cfg.name} returned no choices", retryable=True)
+        return data
 
 
 class Anthropic:
@@ -63,7 +74,7 @@ class Anthropic:
             json=payload, timeout=timeout,
             headers={"x-api-key": self.cfg.api_key, "anthropic-version": "2023-06-01"})
         _raise_for(resp, self.cfg.name)
-        data = resp.json()
+        data = _json(resp, self.cfg.name)
         text = "".join(b.get("text", "") for b in data.get("content", []))
         usage = data.get("usage", {})
         return {
