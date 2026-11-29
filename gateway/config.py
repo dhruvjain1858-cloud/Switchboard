@@ -16,6 +16,9 @@ EMBEDDINGS              "hash" (offline, near-duplicates only) or a JSON object
                         {"base_url": ..., "api_key_env": ..., "model": ...} for an OpenAI-compatible
                         /embeddings API (OpenAI, or Ollama with nomic-embed-text for free)
 PROVIDER_TIMEOUT_S      per attempt, default 20
+SWITCHBOARD_DEMO        set to 1 for the public demo: simulated providers, no real API keys
+                        (see gateway/demo.py). REDIS_URL, or KV_URL as set by a Vercel
+                        Redis integration, still points at a real Redis.
 """
 
 import json
@@ -44,9 +47,18 @@ class Settings:
     semantic_threshold: float = 0.92
     embeddings: dict = field(default_factory=lambda: {"kind": "hash"})
     provider_timeout: float = 20.0
+    demo: bool = False
+
+
+def redis_url():
+    return os.environ.get("REDIS_URL") or os.environ.get("KV_URL") or "redis://localhost:6379/0"
 
 
 def load_settings() -> Settings:
+    if os.environ.get("SWITCHBOARD_DEMO") == "1":
+        from .demo import demo_settings
+        return demo_settings(redis_url())
+
     providers = []
     for p in json.loads(os.environ.get("GATEWAY_PROVIDERS", "[]")):
         p = dict(p)
@@ -69,7 +81,7 @@ def load_settings() -> Settings:
     return Settings(
         client_keys=keys,
         providers=providers,
-        redis_url=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+        redis_url=redis_url(),
         tokens_per_minute=int(os.environ.get("TOKENS_PER_MINUTE", 20_000)),
         cache_ttl=int(os.environ.get("CACHE_TTL_SECONDS", 3600)),
         semantic_threshold=float(os.environ.get("SEMANTIC_THRESHOLD", 0.92)),
