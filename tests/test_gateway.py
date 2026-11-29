@@ -53,6 +53,9 @@ def make_client(fake, tokens_per_minute=100_000, providers=None):
     return TestClient(app)
 
 
+AUTH = {"authorization": "Bearer k1"}
+
+
 def ask(client, text="What is the capital of France?", key="k1", **extra):
     body = {"model": "auto", "temperature": 0, "max_tokens": 50,
             "messages": [{"role": "user", "content": text}], **extra}
@@ -78,7 +81,7 @@ def test_falls_back_on_retryable_failure(failure):
     fake = FakeProviders(primary=[failure], backup=["ok"])
     with make_client(fake) as c:
         r = ask(c)
-        stats = c.get("/stats").json()
+        stats = c.get("/stats", headers=AUTH).json()
     assert r.status_code == 200 and r.headers["x-gateway-provider"] == "backup"
     assert stats["fallbacks"] == 1 and stats["provider_failures:primary"] == 1
 
@@ -110,7 +113,7 @@ def test_exact_cache_hit_skips_the_provider():
     with make_client(fake) as c:
         ask(c)
         r = ask(c)
-        stats = c.get("/stats").json()
+        stats = c.get("/stats", headers=AUTH).json()
     assert r.headers["x-gateway-cache"] == "exact" and fake.calls["primary"] == 1
     assert stats["tokens_saved"] == 15 and stats["cache_hit_rate"] == 0.5
 
@@ -204,7 +207,7 @@ def test_cache_failure_never_breaks_a_request():
         # Storing fails too (empty group, so lookup never embeds; the store step does).
         r2 = ask(c, text="Any question", messages=[{"role": "system", "content": "new context"},
                                                   {"role": "user", "content": "Any question"}])
-        stats = c.get("/stats").json()
+        stats = c.get("/stats", headers=AUTH).json()
     assert r1.status_code == 200 and r1.headers["x-gateway-cache"] == "skip"
     assert r2.status_code == 200
     assert stats["cache_errors"] >= 2 and stats["cache_miss"] == 2   # the first request and r2; not r1
@@ -219,3 +222,17 @@ def test_refuses_to_start_without_client_keys(monkeypatch):
         load_settings()
     monkeypatch.setenv("GATEWAY_ALLOW_ANONYMOUS", "1")
     assert load_settings().client_keys == set()
+
+
+def test_malformed_body_is_a_400_not_a_crash():
+    with make_client(FakeProviders(primary=["ok"], backup=["ok"])) as c:
+        bad = c.post("/v1/chat/completions", content="{not json", headers={**AUTH, "content-type": "application/json"})
+        not_object = c.post("/v1/chat/completions", json=["hi"], headers=AUTH)
+    assert bad.status_code == 400 and "valid JSON" in bad.json()["detail"]
+    assert not_object.status_code == 400 and "JSON object" in not_object.json()["detail"]
+
+
+def test_stats_need_a_gateway_key():
+    with make_client(FakeProviders(primary=["ok"], backup=["ok"])) as c:
+        assert c.get("/stats").status_code == 401
+        assert c.get("/stats", headers=AUTH).status_code == 200

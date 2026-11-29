@@ -59,14 +59,23 @@ def create_app(settings: Settings = None, *, redis=None, http=None) -> FastAPI:
             pipe.hincrbyfloat("stats", f, by)
         await pipe.execute()
 
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request, authorization: str = Header(default="")):
-        st = request.app.state
+    def check_key(st, authorization: str) -> str:
         client = authorization.removeprefix("Bearer ").strip()
         if st.settings.client_keys and client not in st.settings.client_keys:
             raise HTTPException(401, "invalid gateway key")
+        return client
 
-        body = await request.json()
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request, authorization: str = Header(default="")):
+        st = request.app.state
+        client = check_key(st, authorization)
+
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "request body must be valid JSON")
+        if not isinstance(body, dict):
+            raise HTTPException(400, "request body must be a JSON object")
         if body.get("stream"):
             raise HTTPException(400, "streaming is not supported by this gateway")
         if not body.get("messages"):
@@ -139,7 +148,9 @@ def create_app(settings: Settings = None, *, redis=None, http=None) -> FastAPI:
             "x-gateway-ms": f"{(time.perf_counter() - started) * 1000:.1f}"})
 
     @app.get("/stats")
-    async def stats(request: Request):
+    async def stats(request: Request, authorization: str = Header(default="")):
+        # Usage and cost data is only for holders of a gateway key.
+        check_key(request.app.state, authorization)
         raw = await request.app.state.redis.hgetall("stats")
         data = {k.decode(): float(v) for k, v in raw.items()}
         hits = data.get("cache_exact", 0) + data.get("cache_semantic", 0)
