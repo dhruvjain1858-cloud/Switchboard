@@ -1,8 +1,6 @@
+# Runtime dependencies (also what Vercel installs for the demo function)
 fastapi>=0.110
 uvicorn>=0.29
 httpx>=0.27
 redis>=5.0
 numpy>=1.26
-# tests
-pytest>=8
-fakeredis[lua]>=2.23

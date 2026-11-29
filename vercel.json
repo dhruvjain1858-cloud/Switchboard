@@ -1,0 +1,22 @@
+{
+  "framework": null,
+  "installCommand": "echo 'Python packages are installed for the function from requirements.txt'",
+  "buildCommand": "echo 'The dashboard in web/ is static; no build step'",
+  "outputDirectory": "web",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "gateway/**",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/v1/(.*)", "destination": "/api/index" },
+    { "source": "/demo/(.*)", "destination": "/api/index" },
+    { "source": "/stats", "destination": "/api/index" },
+    { "source": "/providers", "destination": "/api/index" },
+    { "source": "/healthz", "destination": "/api/index" }
+  ],
+  "crons": [
+    { "path": "/demo/reset", "schedule": "30 18 * * *" }
+  ]
+}

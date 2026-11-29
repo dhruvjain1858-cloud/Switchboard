@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Switchboard: LLM gateway control room</title>
+  <meta name="description" content="Live demo of Switchboard, an LLM gateway with fallback, a circuit breaker, token rate limiting and a semantic cache.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2324332F'/%3E%3Cpath d='M5 16h8l6-8h8M13 16l6 8h8' stroke='%23EEF1EC' stroke-width='2.5' fill='none'/%3E%3Ccircle cx='27' cy='8' r='3' fill='%2342B36A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#24332F"/><path d="M5 16h8l6-8h8M13 16l6 8h8" stroke="#EEF1EC" stroke-width="2.5" fill="none"/><circle cx="27" cy="8" r="3" fill="#42B36A"/></svg>
+      <div>
+        <div class="wordmark">Switchboard</div>
+        <div class="tagline">An LLM gateway: fallback, circuit breaker, token rate limits and a semantic cache</div>
+      </div>
+    </div>
+    <nav class="top-links">
+      <a href="https://github.com/dhruvjain1858-cloud/Switchboard">Source on GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <p class="demo-note" id="demo-note">Live demo. The gateway and its Redis are real; the three AI providers are simulated, so nothing here
+      calls or pays for a real model. Other visitors share this board.</p>
+
+    <section class="mimic" aria-labelledby="mimic-title">
+      <div class="mimic-head">
+        <h1 id="mimic-title">Route of the last request</h1>
+        <p id="last-route" class="last-route" aria-live="polite">Waiting for traffic. Send a question or a burst below.</p>
+      </div>
+      <div class="diagram-wrap"><svg id="diagram" viewBox="0 0 1000 300" role="img" aria-label="Diagram of the request path through the gateway"></svg></div>
+      <p class="swipe">Swipe the board sideways to see the providers.</p>
+      <div class="legend" aria-hidden="true">
+        <span><i class="lamp closed"></i>Healthy, in use</span>
+        <span><i class="lamp half-open"></i>Testing with one request</span>
+        <span><i class="lamp open"></i>Cut off for 30 s</span>
+        <span><i class="seg lit"></i>Route taken</span>
+        <span><i class="seg failed"></i>Tried and failed</span>
+      </div>
+    </section>
+
+    <section class="counters" aria-label="Counters">
+      <dl id="counters"></dl>
+      <p class="since" id="since"></p>
+    </section>
+
+    <div class="desk">
+      <section class="panel" aria-labelledby="prov-title">
+        <h2 id="prov-title">Providers, in fallback order</h2>
+        <p class="hint">Break one for 60 seconds and watch the gateway route around it. After three failures in a row the
+          breaker cuts the provider off for 30 s, then lets one request through to test it.</p>
+        <div id="providers" class="providers"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="traffic-title">
+        <h2 id="traffic-title">Send traffic</h2>
+        <form id="ask" class="ask">
+          <label for="question">Ask the store's support assistant as the web app</label>
+          <div class="ask-row">
+            <input id="question" name="question" autocomplete="off" maxlength="300" value="What is your return policy?">
+            <button type="submit">Send</button>
+          </div>
+        </form>
+        <div id="answer" class="answer" hidden></div>
+
+        <div class="bursts">
+          <div class="burst">
+            <button type="button" id="burst-web" class="secondary">Send 30 support questions</button>
+            <p>From the web app. Many are repeats or retyped, so the cache answers them without calling a provider.</p>
+          </div>
+          <div class="burst">
+            <button type="button" id="burst-batch" class="secondary">Flood from the batch job</button>
+            <p>60 long, uncacheable requests. The batch job hits its token limit and gets 429s; the web app keeps working.</p>
+          </div>
+        </div>
+        <p id="burst-status" class="burst-status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <section class="panel log-panel" aria-labelledby="log-title">
+      <div class="panel-head"><h2 id="log-title">Recent requests</h2><span class="hint-inline">Newest first. Click a row to light its route.</span></div>
+      <div class="table-wrap">
+        <table class="log">
+          <thead><tr><th>Time</th><th>Client</th><th>Question</th><th>Route</th><th class="num">Status</th><th class="num">Latency</th><th class="num">Tokens</th></tr></thead>
+          <tbody id="log"><tr><td colspan="7" class="empty">No requests yet.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel code" aria-labelledby="code-title">
+      <h2 id="code-title">Call it from your own code</h2>
+      <p>The gateway speaks the OpenAI API, so any OpenAI SDK works by changing the base URL. The demo key below only reaches the
+        simulated providers.</p>
+      <pre id="curl"></pre>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Simulated providers answer from a short FAQ with realistic latency and real error codes. Prices are illustrative.
+      The demo allows <span id="cap">800</span> requests a day and resets every night. The counters, cache, breakers and rate
+      limits are the gateway's real ones, stored in Redis.</p>
+  </footer>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
