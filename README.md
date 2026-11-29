@@ -94,8 +94,30 @@ uvicorn gateway.app:app --port 8000
 ```bash
 curl localhost:8000/v1/chat/completions -H "authorization: Bearer dev-key" -H "content-type: application/json" \
   -d '{"model": "auto", "temperature": 0, "messages": [{"role": "user", "content": "What is a circuit breaker?"}]}' -i
-curl localhost:8000/stats
+curl localhost:8000/stats -H "authorization: Bearer dev-key"
 ```
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GATEWAY_KEYS` | – (required) | Comma-separated client keys. The gateway refuses to start without them. |
+| `GATEWAY_ALLOW_ANONYMOUS` | unset | Set to `1` to run without keys (local experiments only). |
+| `GATEWAY_PROVIDERS` | `[]` | JSON list of providers in fallback order (`name`, `kind`, `base_url`, `model`, `api_key_env`, optional prices). |
+| `REDIS_URL` | `redis://localhost:6379/0` | Rate limits, cache and stats. |
+| `TOKENS_PER_MINUTE` | `20000` | Token budget per client key. |
+| `CACHE_TTL_SECONDS` | `3600` | How long cached answers live. |
+| `SEMANTIC_THRESHOLD` | `0.92` | Cosine similarity needed for a semantic cache hit. |
+| `EMBEDDINGS` | `hash` | `hash` (offline, near-duplicates only) or an embeddings API config. |
+| `PROVIDER_TIMEOUT_S` | `20` | Per-provider timeout before falling back. |
+
+Provider API keys are read from the environment variables named in `api_key_env`; they never go in the
+config itself.
+
+### Deployment
+
+There is no public demo on purpose: a public LLM gateway would let anyone spend the provider keys behind it.
+It is meant to run inside your own network next to the apps that call it (`docker compose up -d` starts only the Redis dependency; run the gateway itself with uvicorn as shown above).
 
 Any OpenAI SDK works too: `OpenAI(base_url="http://localhost:8000/v1", api_key="dev-key")`.
 All settings are documented in [`gateway/config.py`](gateway/config.py). CI runs the tests on every push.
@@ -103,7 +125,7 @@ All settings are documented in [`gateway/config.py`](gateway/config.py). CI runs
 ## Tests
 
 ```bash
-pytest                    # 20 tests; fakeredis + mocked providers, no keys or servers needed
+pytest                    # 22 tests; fakeredis + mocked providers, no keys or servers needed
 python loadtest/run.py    # needs a local redis-server
 ```
 
