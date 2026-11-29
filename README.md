@@ -12,7 +12,7 @@ adds the things every team ends up building around LLM calls:
 * **Usage and cost tracking** at `/stats`, breaker state at `/providers`.
 * **Control room:** a live page showing each request's route, with switches to break a provider and watch the gateway recover.
 
-**Live demo:** LIVE_URL_PLACEHOLDER. The gateway and Redis are real; the three providers are simulated, so the
+**Live demo:** [switchboard-theta-two.vercel.app](https://switchboard-theta-two.vercel.app). The gateway and Redis are real; the three providers are simulated, so the
 public demo never calls or pays for a real model. Knock a provider offline, send a burst, flood the batch job's
 token limit, and watch the route diagram and the breaker lamps.
 
